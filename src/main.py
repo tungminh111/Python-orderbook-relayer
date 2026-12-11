@@ -1,6 +1,7 @@
 import argparse
 
 from orchestrator import Orchestrator
+from profiler import Profiler
 
 
 def parse_args():
@@ -16,6 +17,11 @@ def parse_args():
         default="",
         help="Comma-separated seq IDs for intermediate snapshots",
     )
+    parser.add_argument(
+        "--profile",
+        action="store_true",
+        help="Enable profiling (reports counts and latency percentiles to stderr)",
+    )
     return parser.parse_args()
 
 
@@ -25,6 +31,8 @@ def main():
     if args.snapshot_seqs:
         snapshot_seqs = {int(s) for s in args.snapshot_seqs.split(",")}
 
+    profiler = Profiler() if args.profile else None
+
     orch = Orchestrator(
         input_path=args.input,
         bbo_path=args.bbo,
@@ -32,6 +40,7 @@ def main():
         snapshot_path=args.snapshot,
         snapshot_seqs=snapshot_seqs,
         depth=args.depth,
+        profiler=profiler,
     )
     orch.run()
 

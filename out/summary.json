@@ -1,0 +1,9 @@
+{
+  "messages_processed": 20,
+  "messages_not_applied": {},
+  "total_executed_volume": 390,
+  "vwap": "100.0038",
+  "live_orders": 5,
+  "wall_clock_seconds": 0.001,
+  "throughput_msg_per_sec": 17639.9
+}

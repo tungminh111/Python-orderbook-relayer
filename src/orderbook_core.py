@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from decimal import Decimal
 from typing import Optional
 
@@ -5,16 +7,20 @@ from sortedcontainers import SortedDict
 
 from models import BBO, Message, MessageType, OrderHandleResult, PriceLevel, Side, Snapshot
 from price_level import OrderNode, PriceLevelList
+from profiler import Profiler, ProfiledDict, ProfiledSortedDict
 
 
 class OrderBookCore:
-    def __init__(self):
-        # Bids: negated keys so largest price is first in SortedDict iteration
-        self._bids: SortedDict[Decimal, PriceLevelList] = SortedDict()
-        # Asks: natural order, smallest price first
-        self._asks: SortedDict[Decimal, PriceLevelList] = SortedDict()
-        # order_id -> (OrderNode, PriceLevelList, Side)
-        self._orders: dict[int, tuple[OrderNode, PriceLevelList, Side]] = {}
+    def __init__(self, profiler: Profiler | None = None):
+        self._profiler = profiler
+        if profiler:
+            self._bids = ProfiledSortedDict(profiler, "book.bids_tree")
+            self._asks = ProfiledSortedDict(profiler, "book.asks_tree")
+            self._orders = ProfiledDict(profiler, "book.orders_map")
+        else:
+            self._bids: SortedDict[Decimal, PriceLevelList] = SortedDict()
+            self._asks: SortedDict[Decimal, PriceLevelList] = SortedDict()
+            self._orders: dict[int, tuple[OrderNode, PriceLevelList, Side]] = {}
 
     @property
     def live_order_count(self) -> int:
@@ -187,7 +193,7 @@ class OrderBookCore:
             ask_qty=ask_qty,
         )
 
-    def _get_tree(self, side: Side) -> SortedDict:
+    def _get_tree(self, side: Side):
         return self._bids if side == Side.BID else self._asks
 
     @staticmethod

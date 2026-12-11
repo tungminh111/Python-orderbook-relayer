@@ -1,9 +1,12 @@
+from __future__ import annotations
+
 import csv
 import sys
 from decimal import Decimal, InvalidOperation
 from typing import Iterator
 
 from models import Message, MessageType, Side
+from profiler import Profiler
 
 
 class ParseError(Exception):
@@ -11,15 +14,21 @@ class ParseError(Exception):
 
 
 class InputReader:
-    def __init__(self, file_path: str):
+    def __init__(self, file_path: str, profiler: Profiler | None = None):
         self.file_path = file_path
+        self._profiler = profiler
 
     def __iter__(self) -> Iterator[Message]:
         with open(self.file_path, newline="") as f:
             reader = csv.DictReader(f)
             prev_seq = 0
+            p = self._profiler
             for row in reader:
-                msg = self._parse(row)
+                if p:
+                    with p.measure("input.parse_row"):
+                        msg = self._parse(row)
+                else:
+                    msg = self._parse(row)
                 if msg.seq != prev_seq + 1:
                     print(
                         f"WARNING: gap in sequence numbers: expected {prev_seq + 1}, got {msg.seq}",
