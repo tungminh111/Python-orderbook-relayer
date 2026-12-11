@@ -14,16 +14,12 @@ class InputReader:
     def __init__(self, file_path: str):
         self.file_path = file_path
 
-    def __iter__(self) -> Iterator[Message | ParseError]:
+    def __iter__(self) -> Iterator[Message]:
         with open(self.file_path, newline="") as f:
             reader = csv.DictReader(f)
             prev_seq = 0
             for row in reader:
-                try:
-                    msg = self._parse(row)
-                except ParseError as e:
-                    yield e
-                    continue
+                msg = self._parse(row)
                 if msg.seq != prev_seq + 1:
                     print(
                         f"WARNING: gap in sequence numbers: expected {prev_seq + 1}, got {msg.seq}",
@@ -42,6 +38,11 @@ class InputReader:
             price = Decimal(row["price"])
         except (ValueError, InvalidOperation, KeyError) as e:
             raise ParseError(f"bad field: {e}") from e
+
+        if price < 0:
+            raise ParseError(f"negative price: {price}")
+        if qty < 0:
+            raise ParseError(f"negative qty: {qty}")
 
         type_raw = row.get("type", "").strip()
         try:

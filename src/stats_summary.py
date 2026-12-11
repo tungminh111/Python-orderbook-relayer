@@ -18,11 +18,6 @@ class StatsSummary:
             self._stats.vwap_numerator += result.trade_price * result.trade_qty
             self._stats.total_trade_qty += result.trade_qty
 
-    def record_parse_error(self) -> None:
-        self._stats.messages_processed += 1
-        count = self._stats.messages_not_applied.get("parse_error", 0)
-        self._stats.messages_not_applied["parse_error"] = count + 1
-
     def set_live_orders(self, count: int) -> None:
         self._stats.live_orders = count
 
