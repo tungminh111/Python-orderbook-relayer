@@ -5,5 +5,5 @@
   "vwap": "100.0038",
   "live_orders": 5,
   "wall_clock_seconds": 0.001,
-  "throughput_msg_per_sec": 17639.9
+  "throughput_msg_per_sec": 13703.7
 }

@@ -1,6 +1,6 @@
 # Orderbook Replay
 
-Replays an exchange message feed from a CSV file, maintains a limit order book, and produces BBO, snapshot, and summary outputs.
+Replays an exchange message feed from a CSV file, maintains a limit order book, and produces BBO, snapshot, summary, and final snapshot outputs.
 
 ## Setup
 
@@ -16,6 +16,12 @@ pip install sortedcontainers
 python3 src/main.py <input.csv> [options]
 ```
 
+Output directories are **not** created automatically — create them before running:
+
+```bash
+mkdir -p out
+```
+
 ### Arguments
 
 | Argument | Default | Description |
@@ -23,17 +29,21 @@ python3 src/main.py <input.csv> [options]
 | `input` | *(required)* | Path to input CSV file |
 | `--bbo` | `bbo.csv` | Output path for BBO changes |
 | `--summary` | `summary.json` | Output path for run summary |
-| `--snapshot` | `snapshots.jsonl` | Output path for book snapshots |
+| `--snapshot` | `snapshots.jsonl` | Output path for intermediate book snapshots |
+| `--final` | `final.json` | Output path for final book snapshot |
 | `--depth` | `5` | Number of price levels per side in snapshots |
 | `--snapshot-seqs` | *(none)* | Comma-separated sequence IDs for intermediate snapshots |
+| `--profile` | *(off)* | Enable profiling (reports counts and latency percentiles to stderr) |
 
 ### Example
 
 ```bash
+mkdir -p out
 python3 src/main.py data/sample_small.csv \
   --bbo out/bbo.csv \
   --summary out/summary.json \
   --snapshot out/snapshots.jsonl \
+  --final out/final.json \
   --depth 5 \
   --snapshot-seqs 10,15
 ```
@@ -70,9 +80,17 @@ The input CSV is assumed to be well-formed. Any parse failure (missing or unpars
 
 CSV with columns: `seq, ts_ns, bid_price, bid_qty, ask_price, ask_qty`. One row per message that changes the best bid or ask. Empty strings for sides with no resting orders.
 
-### Snapshots (`snapshots.jsonl`)
+### Intermediate snapshots (`snapshots.jsonl`)
 
-One JSON object per line. Includes intermediate snapshots at requested `--snapshot-seqs` and a final snapshot after all messages.
+One JSON object per line. Written at each sequence ID specified via `--snapshot-seqs`.
+
+```json
+{"seq": 10, "bids": [["100.00", 400, 2], ["99.99", 300, 1]], "asks": [["100.02", 150, 2], ["100.03", 400, 1]], "best_bid_queue": [103, 101], "best_ask_queue": [201, 202]}
+```
+
+### Final snapshot (`final.json`)
+
+JSON object with the book state after all messages are processed.
 
 ```json
 {
@@ -117,6 +135,15 @@ Messages that parse successfully but fail book-level validation are skipped and 
 | `duplicate_order` | A | `order_id` already exists in the book |
 | `qty_exceeded` | X, E | Message `qty` exceeds the order's remaining quantity |
 | `field_mismatch` | X, E | Message `side` or `price` doesn't match the resting order |
+
+## Profiling
+
+Enable with `--profile`. Reports to stderr with counts, mean, P90, and P99 latencies for:
+
+- **Component level**: `input.parse_row`, `orderbook.handle_order`, `stats.digest`, `writer.write_bbo`
+- **Data structure level** (OrderBookCore internals):
+  - `book.orders_map.*` — hash map operations (`contains`, `get`, `set`, `pop`)
+  - `book.bids_tree.*` / `book.asks_tree.*` — sorted map operations (`contains`, `get`, `set`, `del`, `keys`, `islice`)
 
 ## Tests
 

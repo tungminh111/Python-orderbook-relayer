@@ -10,6 +10,7 @@ def parse_args():
     parser.add_argument("--bbo", default="bbo.csv", help="BBO output path")
     parser.add_argument("--summary", default="summary.json", help="Summary output path")
     parser.add_argument("--snapshot", default="snapshots.jsonl", help="Snapshot output path")
+    parser.add_argument("--final", default="final.json", help="Final snapshot output path")
     parser.add_argument("--depth", type=int, default=5, help="Number of price levels in snapshot")
     parser.add_argument(
         "--snapshot-seqs",
@@ -38,6 +39,7 @@ def main():
         bbo_path=args.bbo,
         summary_path=args.summary,
         snapshot_path=args.snapshot,
+        final_path=args.final,
         snapshot_seqs=snapshot_seqs,
         depth=args.depth,
         profiler=profiler,

@@ -11,10 +11,12 @@ class OutputWriter:
         bbo_path: str,
         summary_path: str,
         snapshot_path: str,
+        final_path: str,
     ):
         self._bbo_path = bbo_path
         self._summary_path = summary_path
         self._snapshot_path = snapshot_path
+        self._final_path = final_path
         self._bbo_file: TextIO | None = None
         self._bbo_writer = None
         self._snapshot_file: TextIO | None = None
@@ -57,6 +59,18 @@ class OutputWriter:
             "best_ask_queue": snapshot.best_ask_queue,
         }
         self._snapshot_file.write(json.dumps(data) + "\n")
+
+    def write_final(self, snapshot: Snapshot) -> None:
+        data = {
+            "seq": snapshot.seq,
+            "bids": [[pl.price, pl.total_qty, pl.order_count] for pl in snapshot.bids],
+            "asks": [[pl.price, pl.total_qty, pl.order_count] for pl in snapshot.asks],
+            "best_bid_queue": snapshot.best_bid_queue,
+            "best_ask_queue": snapshot.best_ask_queue,
+        }
+        with open(self._final_path, "w") as f:
+            json.dump(data, f, indent=2)
+            f.write("\n")
 
     def write_summary(self, stats: Stats) -> None:
         data = {

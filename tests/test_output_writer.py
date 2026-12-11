@@ -13,12 +13,13 @@ def _make_writer():
     bbo = os.path.join(d, "bbo.csv")
     summary = os.path.join(d, "summary.json")
     snapshot = os.path.join(d, "snap.jsonl")
-    return OutputWriter(bbo, summary, snapshot), bbo, summary, snapshot
+    final = os.path.join(d, "final.json")
+    return OutputWriter(bbo, summary, snapshot, final), bbo, summary, snapshot, final
 
 
 # 5.1
 def test_bbo_csv_header():
-    w, bbo_path, _, _ = _make_writer()
+    w, bbo_path, _, _, _ = _make_writer()
     with w:
         pass
     with open(bbo_path) as f:
@@ -28,7 +29,7 @@ def test_bbo_csv_header():
 
 # 5.2
 def test_bbo_row_formatting():
-    w, bbo_path, _, _ = _make_writer()
+    w, bbo_path, _, _, _ = _make_writer()
     with w:
         w.write_bbo(1, 1000, BBO(
             bid_price=Decimal("100.00"), bid_qty=200,
@@ -46,7 +47,7 @@ def test_bbo_row_formatting():
 
 # 5.3
 def test_bbo_empty_side():
-    w, bbo_path, _, _ = _make_writer()
+    w, bbo_path, _, _, _ = _make_writer()
     with w:
         w.write_bbo(1, 1000, BBO(
             bid_price=None, bid_qty=None,
@@ -62,7 +63,7 @@ def test_bbo_empty_side():
 
 # 5.4
 def test_snapshot_jsonl_format():
-    w, _, _, snap_path = _make_writer()
+    w, _, _, snap_path, _ = _make_writer()
     snap1 = Snapshot(seq=10, bids=[PriceLevel("100.00", 300, 2)], asks=[], best_bid_queue=[1, 2], best_ask_queue=[])
     snap2 = Snapshot(seq=20, bids=[], asks=[PriceLevel("101.00", 50, 1)], best_bid_queue=[], best_ask_queue=[3])
     with w:
@@ -81,7 +82,7 @@ def test_snapshot_jsonl_format():
 
 # 5.5
 def test_summary_json_format():
-    w, _, summary_path, _ = _make_writer()
+    w, _, summary_path, _, _ = _make_writer()
     stats = Stats(
         messages_processed=100,
         messages_not_applied={"unknown_order": 2},

@@ -30,23 +30,23 @@ def _out_paths():
         os.path.join(d, "bbo.csv"),
         os.path.join(d, "summary.json"),
         os.path.join(d, "snap.jsonl"),
+        os.path.join(d, "final.json"),
     )
 
 
 # 6.1
 def test_sample_small_golden():
-    bbo, summary, snap = _out_paths()
-    orch = Orchestrator(SAMPLE_SMALL, bbo, summary, snap)
+    bbo, summary, snap, final = _out_paths()
+    orch = Orchestrator(SAMPLE_SMALL, bbo, summary, snap, final)
     orch.run()
 
-    with open(snap) as f:
-        lines = f.readlines()
-    final = json.loads(lines[-1])
-    assert final["seq"] == 20
-    assert final["bids"] == [["100.00", 560, 3], ["99.99", 20, 1]]
-    assert final["asks"] == [["100.03", 400, 1]]
-    assert final["best_bid_queue"] == [103, 101, 104]
-    assert final["best_ask_queue"] == [203]
+    with open(final) as f:
+        data = json.load(f)
+    assert data["seq"] == 20
+    assert data["bids"] == [["100.00", 560, 3], ["99.99", 20, 1]]
+    assert data["asks"] == [["100.03", 400, 1]]
+    assert data["best_bid_queue"] == [103, 101, 104]
+    assert data["best_ask_queue"] == [203]
 
     with open(summary) as f:
         s = json.load(f)
@@ -59,15 +59,19 @@ def test_sample_small_golden():
 
 # 6.2
 def test_snapshot_at_seq_ids():
-    bbo, summary, snap = _out_paths()
-    orch = Orchestrator(SAMPLE_SMALL, bbo, summary, snap, snapshot_seqs={10, 15})
+    bbo, summary, snap, final = _out_paths()
+    orch = Orchestrator(SAMPLE_SMALL, bbo, summary, snap, final, snapshot_seqs={10, 15})
     orch.run()
 
     with open(snap) as f:
         lines = f.readlines()
-    assert len(lines) == 3  # seq 10, 15, final
+    assert len(lines) == 2  # seq 10, 15 (final is now separate)
     seqs = [json.loads(l)["seq"] for l in lines]
-    assert seqs == [10, 15, 20]
+    assert seqs == [10, 15]
+
+    with open(final) as f:
+        data = json.load(f)
+    assert data["seq"] == 20
 
 
 # 6.3
@@ -76,8 +80,8 @@ def test_parse_error_crashes():
         "1,1000,A,101,B,100.00,100",
         "2,2000,Z,102,B,100.00,50",  # bad type
     ])
-    bbo, summary, snap = _out_paths()
-    orch = Orchestrator(path, bbo, summary, snap)
+    bbo, summary, snap, final = _out_paths()
+    orch = Orchestrator(path, bbo, summary, snap, final)
     with pytest.raises(ParseError):
         orch.run()
 
@@ -90,8 +94,8 @@ def test_rejection_counted():
         "3,3000,X,999,B,100.00,10",   # unknown order
         "4,4000,A,103,B,99.00,200",
     ])
-    bbo, summary, snap = _out_paths()
-    orch = Orchestrator(path, bbo, summary, snap)
+    bbo, summary, snap, final = _out_paths()
+    orch = Orchestrator(path, bbo, summary, snap, final)
     orch.run()
 
     with open(summary) as f:
@@ -103,8 +107,8 @@ def test_rejection_counted():
 # 6.5
 def test_empty_input():
     path = _write_csv([])
-    bbo, summary, snap = _out_paths()
-    orch = Orchestrator(path, bbo, summary, snap)
+    bbo, summary, snap, final = _out_paths()
+    orch = Orchestrator(path, bbo, summary, snap, final)
     orch.run()
 
     with open(summary) as f:
@@ -112,16 +116,16 @@ def test_empty_input():
     assert s["messages_processed"] == 0
     assert s["live_orders"] == 0
 
-    with open(snap) as f:
-        final = json.loads(f.readline())
-    assert final["bids"] == []
-    assert final["asks"] == []
+    with open(final) as f:
+        data = json.load(f)
+    assert data["bids"] == []
+    assert data["asks"] == []
 
 
 # 6.6
 def test_bbo_file_row_count():
-    bbo, summary, snap = _out_paths()
-    orch = Orchestrator(SAMPLE_SMALL, bbo, summary, snap)
+    bbo, summary, snap, final = _out_paths()
+    orch = Orchestrator(SAMPLE_SMALL, bbo, summary, snap, final)
     orch.run()
 
     with open(bbo) as f:
