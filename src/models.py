@@ -43,6 +43,7 @@ class OrderHandleResult:
     bbo: Optional[BBO]  # None if BBO unchanged
     trade_qty: int  # 0 if no trade
     trade_price: Optional[Decimal]  # None if no trade
+    rejected: Optional[str] = None  # rejection reason code, None if applied
 
 
 @dataclass(slots=True)

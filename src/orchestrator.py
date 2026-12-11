@@ -1,6 +1,7 @@
+import sys
 import time
 
-from input_reader import InputReader
+from input_reader import InputReader, ParseError
 from orderbook_core import OrderBookCore
 from output_writer import OutputWriter
 from stats_summary import StatsSummary
@@ -25,9 +26,15 @@ class Orchestrator:
 
     def run(self) -> None:
         start = time.perf_counter()
+        last_seq = 0
 
         with self.writer:
-            for msg in self.reader:
+            for item in self.reader:
+                if isinstance(item, ParseError):
+                    self.stats.record_parse_error()
+                    continue
+                msg = item
+                last_seq = msg.seq
                 result = self.book.handle_order(msg)
                 self.stats.digest(result)
 
@@ -41,7 +48,7 @@ class Orchestrator:
 
             # final snapshot
             snap = self.book.get_snapshot(self.depth)
-            snap.seq = result.seq
+            snap.seq = last_seq
             self.writer.write_snapshot(snap)
 
             elapsed = time.perf_counter() - start

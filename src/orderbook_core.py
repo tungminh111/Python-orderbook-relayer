@@ -1,4 +1,5 @@
 from decimal import Decimal
+from typing import Optional
 
 from sortedcontainers import SortedDict
 
@@ -12,10 +13,8 @@ class OrderBookCore:
         self._bids: SortedDict[Decimal, PriceLevelList] = SortedDict()
         # Asks: natural order, smallest price first
         self._asks: SortedDict[Decimal, PriceLevelList] = SortedDict()
-        # order_id -> (OrderNode, PriceLevelList)
-        self._orders: dict[int, tuple[OrderNode, PriceLevelList]] = {}
-        # Current BBO for change detection
-        self._best_bid: BBO | None = None
+        # order_id -> (OrderNode, PriceLevelList, Side)
+        self._orders: dict[int, tuple[OrderNode, PriceLevelList, Side]] = {}
 
     @property
     def live_order_count(self) -> int:
@@ -26,21 +25,25 @@ class OrderBookCore:
 
         trade_qty = 0
         trade_price = None
+        rejected = None
 
         if msg.msg_type == MessageType.HIDDEN_TRADE:
             trade_qty = msg.qty
             trade_price = msg.price
         elif msg.msg_type == MessageType.ADD:
-            self._handle_add(msg)
+            rejected = self._handle_add(msg)
         elif msg.msg_type == MessageType.CANCEL:
-            self._handle_cancel(msg)
+            rejected = self._handle_cancel(msg)
         elif msg.msg_type == MessageType.MODIFY:
-            self._handle_modify(msg)
+            rejected = self._handle_modify(msg)
         elif msg.msg_type == MessageType.EXECUTE:
-            trade_qty, trade_price = self._handle_execute(msg)
+            rejected = self._handle_execute(msg)
+            if rejected is None:
+                trade_qty = msg.qty
+                trade_price = msg.price
 
         new_bbo = self._compute_bbo()
-        bbo_changed = new_bbo != old_bbo
+        bbo_changed = (rejected is None) and (new_bbo != old_bbo)
 
         return OrderHandleResult(
             seq=msg.seq,
@@ -48,6 +51,7 @@ class OrderBookCore:
             bbo=new_bbo if bbo_changed else None,
             trade_qty=trade_qty,
             trade_price=trade_price,
+            rejected=rejected,
         )
 
     def get_snapshot(self, depth: int = 5) -> Snapshot:
@@ -87,40 +91,46 @@ class OrderBookCore:
             best_ask_queue=best_ask_queue,
         )
 
-    # -- Private handlers --
+    # -- Private handlers (return rejection reason or None) --
 
-    def _handle_add(self, msg: Message) -> None:
+    def _handle_add(self, msg: Message) -> Optional[str]:
+        if msg.order_id in self._orders:
+            return "duplicate_order"
         tree = self._get_tree(msg.side)
         key = self._price_key(msg.side, msg.price)
         if key not in tree:
             tree[key] = PriceLevelList(msg.price, self._make_remove_cb())
         level = tree[key]
         node = level.append(msg.order_id, msg.qty)
-        self._orders[msg.order_id] = (node, level)
+        self._orders[msg.order_id] = (node, level, msg.side)
+        return None
 
-    def _handle_cancel(self, msg: Message) -> None:
+    def _handle_cancel(self, msg: Message) -> Optional[str]:
         if msg.order_id not in self._orders:
-            return
-        node, level = self._orders[msg.order_id]
+            return "unknown_order"
+        node, level, side = self._orders[msg.order_id]
+        rejection = self._validate_resting(level, side, msg)
+        if rejection:
+            return rejection
+        if msg.qty > node.qty:
+            return "qty_exceeded"
         level.reduce_qty(node, msg.qty)
-        self._cleanup_level(msg.side, level)
+        self._cleanup_level(side, level)
+        return None
 
-    def _handle_modify(self, msg: Message) -> None:
+    def _handle_modify(self, msg: Message) -> Optional[str]:
         if msg.order_id not in self._orders:
-            return
-        node, level = self._orders[msg.order_id]
+            return "unknown_order"
+        node, level, side = self._orders[msg.order_id]
 
         same_price = level.price == msg.price
         qty_reduced_or_equal = msg.qty <= node.qty
 
         if same_price and qty_reduced_or_equal:
-            # Keep queue position, just update qty
             level.update_qty(node, msg.qty)
         else:
-            # Lose priority: remove from old level, add to new level
-            old_side = self._side_of_level(level)
             level.remove(node)
-            self._cleanup_level(old_side, level)
+            self._cleanup_level(side, level)
             # Re-add at back of (possibly new) price level
             tree = self._get_tree(msg.side)
             key = self._price_key(msg.side, msg.price)
@@ -128,17 +138,32 @@ class OrderBookCore:
                 tree[key] = PriceLevelList(msg.price, self._make_remove_cb())
             new_level = tree[key]
             new_node = new_level.append(msg.order_id, msg.qty)
-            self._orders[msg.order_id] = (new_node, new_level)
+            self._orders[msg.order_id] = (new_node, new_level, side)
+        return None
 
-    def _handle_execute(self, msg: Message) -> tuple[int, Decimal]:
+    def _handle_execute(self, msg: Message) -> Optional[str]:
         if msg.order_id not in self._orders:
-            return msg.qty, msg.price
-        node, level = self._orders[msg.order_id]
+            return "unknown_order"
+        node, level, side = self._orders[msg.order_id]
+        rejection = self._validate_resting(level, side, msg)
+        if rejection:
+            return rejection
+        if msg.qty > node.qty:
+            return "qty_exceeded"
         level.reduce_qty(node, msg.qty)
-        self._cleanup_level(msg.side, level)
-        return msg.qty, msg.price
+        self._cleanup_level(side, level)
+        return None
 
     # -- Helpers --
+
+    @staticmethod
+    def _validate_resting(
+        level: PriceLevelList, side: Side, msg: Message,
+    ) -> Optional[str]:
+        """Check that message side/price match the resting order."""
+        if msg.side != side or msg.price != level.price:
+            return "field_mismatch"
+        return None
 
     def _compute_bbo(self) -> BBO:
         bid_price = bid_qty = None
@@ -167,14 +192,7 @@ class OrderBookCore:
 
     @staticmethod
     def _price_key(side: Side, price: Decimal) -> Decimal:
-        # Negate bids so SortedDict's ascending order gives best bid first
         return -price if side == Side.BID else price
-
-    def _side_of_level(self, level: PriceLevelList) -> Side:
-        neg_key = -level.price
-        if neg_key in self._bids and self._bids[neg_key] is level:
-            return Side.BID
-        return Side.ASK
 
     def _cleanup_level(self, side: Side, level: PriceLevelList) -> None:
         if level.is_empty:

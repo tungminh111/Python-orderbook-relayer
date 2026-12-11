@@ -1,22 +1,29 @@
 import csv
 import sys
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Iterator
 
 from models import Message, MessageType, Side
 
 
+class ParseError(Exception):
+    pass
+
+
 class InputReader:
     def __init__(self, file_path: str):
         self.file_path = file_path
-        self._file = None
 
-    def __iter__(self) -> Iterator[Message]:
+    def __iter__(self) -> Iterator[Message | ParseError]:
         with open(self.file_path, newline="") as f:
             reader = csv.DictReader(f)
             prev_seq = 0
             for row in reader:
-                msg = self._parse(row)
+                try:
+                    msg = self._parse(row)
+                except ParseError as e:
+                    yield e
+                    continue
                 if msg.seq != prev_seq + 1:
                     print(
                         f"WARNING: gap in sequence numbers: expected {prev_seq + 1}, got {msg.seq}",
@@ -27,13 +34,35 @@ class InputReader:
 
     @staticmethod
     def _parse(row: dict) -> Message:
-        side_raw = row["side"].strip()
+        """Parse a CSV row into a Message. Raises ParseError on invalid data."""
+        try:
+            seq = int(row["seq"])
+            ts_ns = int(row["ts_ns"])
+            qty = int(row["qty"])
+            price = Decimal(row["price"])
+        except (ValueError, InvalidOperation, KeyError) as e:
+            raise ParseError(f"bad field: {e}") from e
+
+        type_raw = row.get("type", "").strip()
+        try:
+            msg_type = MessageType(type_raw)
+        except ValueError:
+            raise ParseError(f"unknown type: {type_raw!r}")
+
+        side_raw = row.get("side", "").strip()
+        if msg_type == MessageType.HIDDEN_TRADE:
+            side = None
+        elif side_raw in ("B", "S"):
+            side = Side(side_raw)
+        else:
+            raise ParseError(f"unknown side: {side_raw!r}")
+
         return Message(
-            seq=int(row["seq"]),
-            ts_ns=int(row["ts_ns"]),
-            msg_type=MessageType(row["type"]),
+            seq=seq,
+            ts_ns=ts_ns,
+            msg_type=msg_type,
             order_id=int(row["order_id"]),
-            side=Side(side_raw) if side_raw else None,
-            price=Decimal(row["price"]),
-            qty=int(row["qty"]),
+            side=side,
+            price=price,
+            qty=qty,
         )

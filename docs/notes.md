@@ -125,5 +125,15 @@ c. Maintain a global hashmap of order_id => order node in the linked list to rem
 #### orderSnapshot
 Simply get transform bids/asks BST into the corresponding output formats
 
+### Rejection rules
 
+Messages that fail validation are counted in `messages_not_applied` by reason code but otherwise skipped (no book mutation, no trade output).
+
+| Reason code | Applies to | Condition |
+|---|---|---|
+| `parse_error` | All | Missing/unparseable fields (bad int, bad decimal, unknown type/side) |
+| `unknown_order` | X, M, E | `order_id` not found in the book |
+| `duplicate_order` | A | `order_id` already exists in the book |
+| `qty_exceeded` | X, E | Message `qty` exceeds the order's remaining qty |
+| `field_mismatch` | X, E | Message `side` or `price` doesn't match the resting order's values |
 
